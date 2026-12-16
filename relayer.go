@@ -96,9 +96,12 @@ func (e *RelayerEngine) VerifyAndRelay(packet *RelayPacket) (*ExecutionReceipt, 
 		return nil, ErrInvalidSequence
 	}
 
-	// Verify deterministic cryptographic state commitment
+	// Verify the deterministic state commitment. A missing commitment fails
+	// closed. Note: the commitment is a SHA-256 over the packet's own fields, so
+	// it detects tampering in transit but does not authenticate the sender;
+	// Signature is not verified here.
 	expectedCommitment := packet.ComputeCommitment()
-	if packet.StateRootHash != "" && packet.StateRootHash != expectedCommitment {
+	if packet.StateRootHash == "" || packet.StateRootHash != expectedCommitment {
 		return nil, ErrInvalidProof
 	}
 
