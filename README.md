@@ -237,13 +237,14 @@ GitHub Actions runs:
 
 ## Test coverage
 
-43 Go test functions (57 cases including validation subtests) cover idempotency, double-entry
+72 Go test functions (86 cases including subtests; the PostgreSQL round trip skips unless
+`DATABASE_URL` is set) cover idempotency, double-entry postings, balances derived from
 postings, insufficient funds, concurrent capture, the HTTP flow, validation, Open Banking
 consent/payment/idempotency and GET endpoints, GraphQL, Prometheus, the event bus, PostgreSQL audit
 store, tiered rating, proration, tax rounding, invoice idempotency and ledger posting, loyalty
 earn/redeem idempotency and conflict, redeem-insufficient, leaderboard ordering, search
 prefix/filters, concurrent earn, audit entries, and the loyalty HTTP flow. Local
-statement coverage is **68.7%**; CI fails below 56%. The coverage number is deliberately published as a floor, not a quality claim:
+statement coverage is **75.8%** (`go test -race -covermode=atomic -cover ./...`); CI fails below 56%. The coverage number is deliberately published as a floor, not a quality claim:
 the in-memory ledger, cloud event-bus adapters, and `main` remain the largest uncovered areas.
 
 ## Limitations
@@ -256,6 +257,8 @@ the in-memory ledger, cloud event-bus adapters, and `main` remain the largest un
 - No real money, no card data, no settlement files, no PCI scope.
 - Single-currency balances; no FX.
 - The dev funding endpoint is not a production API.
+- The subscription webhook rejects every event unless `STRIPE_WEBHOOK_SECRET` is set, and it
+  checks a bare hex HMAC-SHA256 of the body, not Stripe's timestamped `t=...,v1=...` header.
 
 If you are evaluating this for a payments or platform role, the interesting parts are
 `CreateIntent`, `Capture`, `OpenBankingService.CreatePayment`, `RatingService.CreateInvoice`,
