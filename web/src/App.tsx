@@ -1,13 +1,15 @@
 import { useEffect, useRef } from "react";
 import * as d3 from "d3";
 import { useDispatch, useSelector } from "react-redux";
-import { setBalance, setLoading, setOffline } from "./store";
+import { setBalance, setLoading, setOffline, setPostings } from "./store";
+import type { Posting } from "./store";
 import type { AppDispatch, RootState } from "./store";
 import { RatingStudio } from "./RatingStudio";
 
 export function App() {
   const dispatch = useDispatch<AppDispatch>();
-  const { balanceCents, postings, status } = useSelector((state: RootState) => state.ledger);
+  const { balanceCents, postings, postingsSource, status } = useSelector((state: RootState) => state.ledger);
+  const isSample = postingsSource === "sample";
   const chartRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
@@ -15,6 +17,17 @@ export function App() {
     fetch("/v1/accounts/customer_demo/balance")
       .then((response) => (response.ok ? response.json() : Promise.reject(response)))
       .then((data: { balance_cents: number }) => dispatch(setBalance(data.balance_cents)))
+      .then(() =>
+        fetch("/graphql", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: "{ postings { intentId accountId amountCents currency } }" }),
+        }),
+      )
+      .then((response) => (response.ok ? response.json() : Promise.reject(response)))
+      .then((data: { data?: { postings?: Posting[] } }) => {
+        if (data.data?.postings) dispatch(setPostings(data.data.postings));
+      })
       .catch(() => dispatch(setOffline()));
   }, [dispatch]);
 
@@ -31,7 +44,7 @@ export function App() {
 
     const x = d3
       .scaleBand()
-      .domain(postings.map((posting, index) => `${posting.intentId}-${index}`))
+      .domain(postings.map((_posting, index) => String(index)))
       .range([0, usableWidth])
       .padding(0.25);
     const max = d3.max(postings, (posting) => Math.abs(posting.amountCents)) ?? 1;
@@ -48,7 +61,7 @@ export function App() {
       .selectAll("rect")
       .data(postings)
       .join("rect")
-      .attr("x", (_posting, index) => x(`${postings[index].intentId}-${index}`) ?? 0)
+      .attr("x", (_posting, index) => x(String(index)) ?? 0)
       .attr("y", (posting) => y(Math.abs(posting.amountCents)))
       .attr("width", x.bandwidth())
       .attr("height", (posting) => usableHeight - y(Math.abs(posting.amountCents)))
@@ -58,7 +71,7 @@ export function App() {
     group
       .append("g")
       .attr("transform", `translate(0,${usableHeight})`)
-      .call(d3.axisBottom(x).tickFormat((_value, index) => postings[index]?.intentId ?? "").tickSizeOuter(0));
+      .call(d3.axisBottom(x).tickFormat((_value, index) => postings[index]?.intentId || "fund").tickSizeOuter(0));
 
     group.append("g").call(d3.axisLeft(y).ticks(4).tickFormat((value) => `$${Number(value) / 100}`));
   }, [postings]);
@@ -75,7 +88,11 @@ export function App() {
           </p>
         </div>
         <div className="status" data-testid="status">
-          {status === "offline" ? "API offline · sample data" : "API connected"}
+          {status === "offline"
+            ? "API offline · sample data"
+            : status === "ready"
+              ? "API connected"
+              : "Connecting to API…"}
         </div>
       </header>
 
@@ -92,7 +109,7 @@ export function App() {
           <p className="value" data-testid="posting-count">
             {postings.length}
           </p>
-          <p className="hint">double-entry · debit + credit</p>
+          <p className="hint">{isSample ? "sample data · not from the API" : "live · from /graphql"}</p>
         </article>
         <article className="card">
           <p className="label">Invariant</p>
@@ -103,8 +120,8 @@ export function App() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Posting amounts</h2>
-          <span>debits negative · credits positive</span>
+          <h2>Posting amounts{isSample ? " (sample data)" : ""}</h2>
+          <span>debits negative · credits positive{isSample ? " · hard-coded sample until the API answers" : ""}</span>
         </div>
         <svg ref={chartRef} className="chart" />
       </section>

@@ -10,9 +10,12 @@ export type Posting = {
 type LedgerState = {
   balanceCents: number;
   postings: Posting[];
+  // "sample" until postings have been loaded from the API's /graphql endpoint.
+  postingsSource: "sample" | "live";
   status: "idle" | "loading" | "ready" | "offline";
 };
 
+// Hard-coded sample shown until (or unless) the API answers. Not ledger data.
 const samplePostings: Posting[] = [
   { intentId: "pi_1", accountId: "customer_demo", amountCents: -400, currency: "USD" },
   { intentId: "pi_1", accountId: "merchant_settlement", amountCents: 400, currency: "USD" },
@@ -25,6 +28,7 @@ const samplePostings: Posting[] = [
 const initialState: LedgerState = {
   balanceCents: 10000,
   postings: samplePostings,
+  postingsSource: "sample",
   status: "idle",
 };
 
@@ -38,6 +42,7 @@ const ledgerSlice = createSlice({
     },
     setPostings(state, action: PayloadAction<Posting[]>) {
       state.postings = action.payload;
+      state.postingsSource = "live";
     },
     setOffline(state) {
       state.status = "offline";
