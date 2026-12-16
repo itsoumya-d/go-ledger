@@ -14,6 +14,9 @@ trail.
 - **Idempotent creation:** replaying the same `Idempotency-Key` and payload returns the original
   intent; reusing the key with a different payload returns `409`.
 - **Double-entry postings:** capture writes a debit and a credit that sum to zero.
+- **Balances come from postings:** an account balance is the sum of its postings. The dev funding
+  helper also writes a balanced pair (against an `external_funding` contra account), and
+  `Store.CheckInvariants` verifies every posting group, and the whole journal, sums to zero.
 - **Capture exactly once:** concurrent captures produce one posting pair, not ten.
 - **Insufficient funds:** a failed capture leaves balances and postings untouched.
 - **Open Banking consent flow:** a payment requires an authorised consent, a bearer token, and an

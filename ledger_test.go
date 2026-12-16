@@ -47,7 +47,7 @@ func TestCaptureDoubleEntry(t *testing.T) {
 	if got := s.Balance(settlementAccount); got != 400 {
 		t.Fatalf("settlement balance = %d, want 400", got)
 	}
-	postings := s.Postings()
+	postings := capturePostings(s.Postings())
 	if len(postings) != 2 {
 		t.Fatalf("postings = %d, want 2", len(postings))
 	}
@@ -69,7 +69,7 @@ func TestInsufficientFunds(t *testing.T) {
 	if got := s.Balance("customer_a"); got != 100 {
 		t.Fatalf("balance changed on failed capture: %d", got)
 	}
-	if len(s.Postings()) != 0 {
+	if len(capturePostings(s.Postings())) != 0 {
 		t.Fatalf("postings written on failed capture")
 	}
 }
@@ -96,8 +96,8 @@ func TestConcurrentCapture(t *testing.T) {
 	if got := s.Balance(settlementAccount); got != 300 {
 		t.Fatalf("settlement balance = %d, want 300", got)
 	}
-	if len(s.Postings()) != 2 {
-		t.Fatalf("expected exactly one double-entry pair, got %d postings", len(s.Postings()))
+	if got := len(capturePostings(s.Postings())); got != 2 {
+		t.Fatalf("expected exactly one double-entry pair, got %d capture postings", got)
 	}
 	if intent.Status != "captured" {
 		t.Fatalf("status = %s, want captured", intent.Status)
