@@ -178,7 +178,8 @@ func (s *SubscriptionService) CancelSubscription(id string) (*Subscription, erro
 
 func (s *SubscriptionService) VerifySignature(payload []byte, signature string) error {
 	if s.webhookSecret == "" {
-		return nil // signature verification disabled in dev/local
+		// Fail closed: without a configured secret no event can be authenticated.
+		return fmt.Errorf("%w: STRIPE_WEBHOOK_SECRET is not configured", ErrInvalidSignature)
 	}
 
 	mac := hmac.New(sha256.New, []byte(s.webhookSecret))
