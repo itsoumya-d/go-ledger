@@ -65,14 +65,14 @@
 
 <main class="wrap">
   <div class="hero">
-    <div class="badge"><span class="dot"></span> Reference implementation · Go 1.22 · zero external dependencies</div>
+    <div class="badge"><span class="dot"></span> Reference implementation · Go 1.26 · in-memory store</div>
     <h1>Payments correctness, made <em>inspectable</em>.</h1>
     <p class="lead">A compact Go service for idempotent payment intents and double-entry ledger postings. The point is the invariants: replay-safe creation, capture-once under concurrency, postings that sum to zero, and a failed capture that leaves state untouched.</p>
     <div class="metrics">
-      <div class="metric"><div class="n">6</div><div class="l">Tests</div></div>
+      <div class="metric"><div class="n">72</div><div class="l">Go test functions</div></div>
       <div class="metric"><div class="n">10→1</div><div class="l">Concurrent captures → one posting pair</div></div>
-      <div class="metric"><div class="n">0</div><div class="l">External Go deps</div></div>
-      <div class="metric"><div class="n">green</div><div class="l">CI: test -race, vet, build</div></div>
+      <div class="metric"><div class="n">4</div><div class="l">Direct Go module deps</div></div>
+      <div class="metric"><div class="n">-race</div><div class="l">CI runs test -race, vet, build</div></div>
     </div>
   </div>
 

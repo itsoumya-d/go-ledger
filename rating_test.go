@@ -179,7 +179,7 @@ func TestCaptureInvoicePostsToLedger(t *testing.T) {
 	if got := store.Balance("acct_a"); got != 20_000-invoice.TotalCents {
 		t.Fatalf("balance = %d, want %d", got, 20_000-invoice.TotalCents)
 	}
-	if got := len(store.Postings()); got != 2 {
+	if got := len(capturePostings(store.Postings())); got != 2 {
 		t.Fatalf("postings = %d, want 2", got)
 	}
 }
@@ -209,7 +209,7 @@ func TestCaptureInvoiceIsIdempotent(t *testing.T) {
 	if captured.Status != "posted" {
 		t.Fatalf("status = %s, want posted", captured.Status)
 	}
-	if got := len(store.Postings()); got != 2 {
+	if got := len(capturePostings(store.Postings())); got != 2 {
 		t.Fatalf("postings = %d, want 2", got)
 	}
 }
