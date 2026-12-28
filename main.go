@@ -87,6 +87,34 @@ func newServer(store *Store) http.Handler {
 	outboxStore := NewMemoryOutboxStore()
 	outboxDispatcher := NewOutboxDispatcher(outboxStore, bus, metrics)
 
+	// enqueueOnce writes a ledger event to the outbox. It is called from inside the
+	// state transition it describes, so a replayed capture never reaches it.
+	enqueueOnce := func(event Event) error {
+		_, created, err := outboxStore.EnqueueOnce(context.Background(), event, 3)
+		if err != nil {
+			return err
+		}
+		if created {
+			metrics.RecordOutboxEnqueued(event.Type)
+		}
+		return nil
+	}
+	capturePayment := func(id string) (*PaymentIntent, error) {
+		return store.CaptureWith(id, func(intent PaymentIntent) error {
+			return enqueueOnce(Event{
+				Type: "payment.captured",
+				ID:   "evt_" + intent.ID,
+				Payload: map[string]any{
+					"intent_id":    intent.ID,
+					"account_id":   intent.AccountID,
+					"amount_cents": intent.AmountCents,
+					"currency":     intent.Currency,
+				},
+				Time: time.Now().UTC(),
+			})
+		})
+	}
+
 	mux := http.NewServeMux()
 	registerLoyaltyRoutes(mux, loyalty)
 	registerOutboxRoutes(mux, outboxStore, outboxDispatcher, metrics)
@@ -122,28 +150,16 @@ func newServer(store *Store) http.Handler {
 		if created {
 			status = http.StatusCreated
 		}
-		writeJSON(w, status, intent)
+		writeJSON(w, status, store.Snapshot(intent))
 	})
 
 	mux.HandleFunc("POST /v1/payment_intents/{intentID}/capture", func(w http.ResponseWriter, r *http.Request) {
-		intent, err := store.Capture(r.PathValue("intentID"))
+		intent, err := capturePayment(r.PathValue("intentID"))
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		_, _ = outboxStore.Enqueue(r.Context(), Event{
-			Type: "payment.captured",
-			ID:   "evt_" + intent.ID,
-			Payload: map[string]any{
-				"intent_id":    intent.ID,
-				"account_id":   intent.AccountID,
-				"amount_cents": intent.AmountCents,
-				"currency":     intent.Currency,
-			},
-			Time: time.Now().UTC(),
-		}, 3)
-		metrics.RecordOutboxEnqueued("payment.captured")
-		writeJSON(w, http.StatusOK, intent)
+		writeJSON(w, http.StatusOK, store.Snapshot(intent))
 	})
 
 	mux.HandleFunc("GET /v1/accounts/{accountID}/balance", func(w http.ResponseWriter, r *http.Request) {
@@ -201,22 +217,22 @@ func newServer(store *Store) http.Handler {
 	})
 
 	mux.HandleFunc("POST /v1/rated_invoices/{invoiceID}/capture", func(w http.ResponseWriter, r *http.Request) {
-		invoice, err := rating.CaptureInvoice(r.PathValue("invoiceID"), store)
+		invoice, err := rating.CaptureInvoiceWith(r.PathValue("invoiceID"), store, func(invoice RatedInvoice) error {
+			return enqueueOnce(Event{
+				Type: "invoice.captured",
+				ID:   "evt_" + invoice.ID,
+				Payload: map[string]any{
+					"invoice_id": invoice.ID,
+					"account_id": invoice.AccountID,
+					"total":      invoice.TotalCents,
+				},
+				Time: time.Now().UTC(),
+			})
+		})
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		_, _ = outboxStore.Enqueue(r.Context(), Event{
-			Type: "invoice.captured",
-			ID:   "evt_" + invoice.ID,
-			Payload: map[string]any{
-				"invoice_id": invoice.ID,
-				"account_id": invoice.AccountID,
-				"total":      invoice.TotalCents,
-			},
-			Time: time.Now().UTC(),
-		}, 3)
-		metrics.RecordOutboxEnqueued("invoice.captured")
 		writeJSON(w, http.StatusOK, invoice)
 	})
 
@@ -291,7 +307,7 @@ func newServer(store *Store) http.Handler {
 		})
 	})
 
-	mux.Handle("/graphql", graphQLHandler(store))
+	mux.Handle("/graphql", graphQLHandlerWithCapture(store, capturePayment))
 	mux.Handle("/openbanking/", openBankingHandler(openBanking))
 	mux.Handle("/metrics", metrics.Handler())
 
