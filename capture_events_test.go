@@ -172,3 +172,32 @@ func TestHandQueuedEventDoesNotReplaceCaptureEvent(t *testing.T) {
 	_, _ = call(srv, http.MethodPost, "/v1/payment_intents/"+id+"/capture", "", "")
 	wantEnqueued(t, srv, 2)
 }
+
+// Retrying create, or reading the intent, while the same payment is captured
+// must not read the intent while Capture writes it. Fails only under -race.
+func TestReadIntentWhileCapturing(t *testing.T) {
+	srv := captureServer(t)
+	for i := range 30 {
+		key := fmt.Sprintf("evt-race-%d", i)
+		id := createPayment(t, srv, key, 100)
+		var wg sync.WaitGroup
+		for _, read := range []func(){
+			func() { call(srv, http.MethodPost, "/v1/payment_intents/"+id+"/capture", "", "") },
+			func() {
+				call(srv, http.MethodPost, "/v1/payment_intents", key, `{"account_id":"acct_evt","amount_cents":100,"currency":"USD"}`)
+			},
+			func() {
+				call(srv, http.MethodPost, "/graphql", "", fmt.Sprintf(`{"query":"{ intent(id:\"%s\") { status } }"}`, id))
+			},
+		} {
+			for range 4 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					read()
+				}()
+			}
+		}
+		wg.Wait()
+	}
+}

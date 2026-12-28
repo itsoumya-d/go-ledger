@@ -36,7 +36,7 @@ func newGraphQLSchema(store *Store, capture func(id string) (*PaymentIntent, err
 		},
 	})
 
-	intentFields := func(i *PaymentIntent) map[string]interface{} {
+	intentFields := func(i PaymentIntent) map[string]interface{} {
 		return map[string]interface{}{
 			"id":          i.ID,
 			"accountId":   i.AccountID,
@@ -60,7 +60,7 @@ func newGraphQLSchema(store *Store, capture func(id string) (*PaymentIntent, err
 					if !ok {
 						return nil, nil
 					}
-					return intentFields(i), nil
+					return intentFields(store.Snapshot(i)), nil
 				},
 			},
 			"balance": &graphql.Field{
@@ -112,7 +112,7 @@ func newGraphQLSchema(store *Store, capture func(id string) (*PaymentIntent, err
 					if err != nil {
 						return nil, err
 					}
-					return intentFields(i), nil
+					return intentFields(store.Snapshot(i)), nil
 				},
 			},
 			"capture": &graphql.Field{
@@ -125,7 +125,7 @@ func newGraphQLSchema(store *Store, capture func(id string) (*PaymentIntent, err
 					if err != nil {
 						return nil, err
 					}
-					return intentFields(i), nil
+					return intentFields(store.Snapshot(i)), nil
 				},
 			},
 		},

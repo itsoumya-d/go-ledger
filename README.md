@@ -234,7 +234,7 @@ GitHub Actions runs:
 
 ## Test coverage
 
-43 Go test functions (57 cases including validation subtests) cover idempotency, double-entry
+74 Go test functions (88 cases including subtests) cover idempotency, double-entry
 postings, insufficient funds, concurrent capture, the HTTP flow, validation, Open Banking
 consent/payment/idempotency and GET endpoints, GraphQL, Prometheus, the event bus, PostgreSQL audit
 store, tiered rating, proration, tax rounding, invoice idempotency and ledger posting, loyalty

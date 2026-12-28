@@ -150,7 +150,7 @@ func newServer(store *Store) http.Handler {
 		if created {
 			status = http.StatusCreated
 		}
-		writeJSON(w, status, intent)
+		writeJSON(w, status, store.Snapshot(intent))
 	})
 
 	mux.HandleFunc("POST /v1/payment_intents/{intentID}/capture", func(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +159,7 @@ func newServer(store *Store) http.Handler {
 			writeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, intent)
+		writeJSON(w, http.StatusOK, store.Snapshot(intent))
 	})
 
 	mux.HandleFunc("GET /v1/accounts/{accountID}/balance", func(w http.ResponseWriter, r *http.Request) {

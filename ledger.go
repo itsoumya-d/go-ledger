@@ -171,3 +171,11 @@ func (s *Store) Intent(id string) (*PaymentIntent, bool) {
 	intent, ok := s.intents[id]
 	return intent, ok
 }
+
+// Snapshot copies an intent under the store lock. Encode the copy, not the shared
+// pointer: a concurrent capture may be writing its status.
+func (s *Store) Snapshot(intent *PaymentIntent) PaymentIntent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return *intent
+}
