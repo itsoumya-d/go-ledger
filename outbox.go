@@ -18,6 +18,7 @@ var (
 	ErrOutboxNotFound = errors.New("outbox record not found")
 	ErrOutboxNotDead  = errors.New("outbox record is not in dead letter state")
 	ErrOutboxNilEvent = errors.New("outbox event type cannot be empty")
+	ErrOutboxNoID     = errors.New("outbox event id is required to enqueue once")
 )
 
 type OutboxStatus string
@@ -50,6 +51,7 @@ type OutboxStats struct {
 
 type OutboxStore interface {
 	Enqueue(ctx context.Context, event Event, maxAttempts int) (*OutboxRecord, error)
+	EnqueueOnce(ctx context.Context, event Event, maxAttempts int) (rec *OutboxRecord, created bool, err error)
 	FetchPending(ctx context.Context, batchSize int, now time.Time) ([]*OutboxRecord, error)
 	MarkPublished(ctx context.Context, id string, publishedAt time.Time) error
 	MarkRetry(ctx context.Context, id string, err error, nextRetryAt time.Time) error
@@ -64,12 +66,14 @@ type MemoryOutboxStore struct {
 	mu           sync.RWMutex
 	records      map[string]*OutboxRecord
 	order        []string
+	onceIDs      map[string]string // event id -> record id, for EnqueueOnce
 	totalRetries int
 }
 
 func NewMemoryOutboxStore() *MemoryOutboxStore {
 	return &MemoryOutboxStore{
 		records: make(map[string]*OutboxRecord),
+		onceIDs: make(map[string]string),
 	}
 }
 
@@ -80,6 +84,36 @@ func randomOutboxHex(prefix string) string {
 }
 
 func (s *MemoryOutboxStore) Enqueue(ctx context.Context, event Event, maxAttempts int) (*OutboxRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.enqueueLocked(event, maxAttempts)
+}
+
+// EnqueueOnce is idempotent by event ID: a second call with the same ID returns
+// the record already stored, whatever its status, and created=false. IDs passed
+// to plain Enqueue (including the public enqueue endpoint) are not considered,
+// so a hand-queued event cannot take the place of a ledger event.
+func (s *MemoryOutboxStore) EnqueueOnce(ctx context.Context, event Event, maxAttempts int) (*OutboxRecord, bool, error) {
+	if event.ID == "" {
+		return nil, false, ErrOutboxNoID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if recID, ok := s.onceIDs[event.ID]; ok {
+		copy := *s.records[recID]
+		return &copy, false, nil
+	}
+	rec, err := s.enqueueLocked(event, maxAttempts)
+	if err != nil {
+		return nil, false, err
+	}
+	s.onceIDs[event.ID] = rec.ID
+	copy := *rec
+	return &copy, true, nil
+}
+
+// enqueueLocked stores a new pending record. Caller must hold s.mu.
+func (s *MemoryOutboxStore) enqueueLocked(event Event, maxAttempts int) (*OutboxRecord, error) {
 	if event.Type == "" {
 		return nil, ErrOutboxNilEvent
 	}
@@ -93,9 +127,6 @@ func (s *MemoryOutboxStore) Enqueue(ctx context.Context, event Event, maxAttempt
 	if event.ID == "" {
 		event.ID = randomOutboxHex("evt")
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	rec := &OutboxRecord{
 		ID:          randomOutboxHex("obx"),

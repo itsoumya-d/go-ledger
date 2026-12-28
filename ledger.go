@@ -114,6 +114,14 @@ func (s *Store) CreateIntent(key, accountID string, amount int64, currency strin
 // Capture posts a double-entry pair exactly once. Replaying capture on an
 // already-captured intent is a no-op and returns the captured intent.
 func (s *Store) Capture(id string) (*PaymentIntent, error) {
+	return s.CaptureWith(id, nil)
+}
+
+// CaptureWith is Capture with a hook for the outbox write. onCaptured runs under
+// the store lock, only on the one call that moves the intent to captured, never
+// on a replay. If it fails, the capture fails and nothing is posted. It must not
+// call back into the Store.
+func (s *Store) CaptureWith(id string, onCaptured func(PaymentIntent) error) (*PaymentIntent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -126,6 +134,11 @@ func (s *Store) Capture(id string) (*PaymentIntent, error) {
 	}
 	if s.balances[intent.AccountID] < intent.AmountCents {
 		return nil, ErrInsufficientFunds
+	}
+	if onCaptured != nil {
+		if err := onCaptured(*intent); err != nil {
+			return nil, err
+		}
 	}
 
 	s.balances[intent.AccountID] -= intent.AmountCents

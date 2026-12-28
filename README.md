@@ -23,7 +23,7 @@ trail.
 - **Observability:** `/metrics` exposes Prometheus counters and latency histograms.
 - **Query surface:** `/graphql` exposes intents, balances, postings, and mutations.
 - **Usage rating:** marginal tiers, included allowance, proration, GST and idempotent invoice generation; invoices post to the double-entry ledger exactly once.
-- **Transactional Outbox & DLQ:** payment captures and invoice settlements atomically enqueue typed domain events into a transactional outbox with at-least-once delivery, exponential-backoff retries, dead-letter queue (DLQ) quarantine, manual replay endpoints, and Prometheus metrics (`ledger_outbox_*`).
+- **Transactional Outbox & DLQ:** a payment capture (REST or GraphQL) or invoice settlement enqueues its typed domain event in the same critical section that changes the status, so a replayed capture enqueues nothing. Delivery to the bus is at-least-once, so consumers should still deduplicate on the event `id`. Includes exponential-backoff retries, dead-letter queue (DLQ) quarantine, manual replay endpoints, and Prometheus metrics (`ledger_outbox_*`).
 - **Gaming loyalty:** idempotent point earn/redeem (by `event_id` / `Idempotency-Key`), derived balances, deterministic leaderboard, and prefix search over an in-memory player projection; every earn/redeem appends an audit entry.
 - **Deployment evidence:** Kubernetes manifests (HPA, PDB, NetworkPolicy, ServiceMonitor) and
   Terraform reference stacks for GCP, Azure, and AWS.
@@ -151,7 +151,7 @@ curl -s 'localhost:8080/v1/search/players?q=ali&level=5'
 
 ## Transactional Outbox & DLQ
 
-To prevent dual-write anomalies across distributed microservices, state mutations atomically enqueue events into a transactional outbox. A background or on-demand dispatcher flushes events to the message broker (`EventBus`) with exponential backoff and dead-letter queue (DLQ) quarantine:
+To prevent dual-write anomalies across distributed microservices, payment and invoice captures enqueue their event atomically into a transactional outbox (in memory, like the ledger). `POST /v1/outbox/flush` runs the dispatcher, which sends pending events to the message broker (`EventBus`) with exponential backoff and dead-letter queue (DLQ) quarantine:
 
 ```bash
 # enqueue an event

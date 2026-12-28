@@ -371,3 +371,82 @@ func TestOutboxConcurrentEnqueueAndFlush(t *testing.T) {
 		t.Fatalf("expected %d enqueued, got %d", expectedTotal, stats.TotalEnqueued)
 	}
 }
+
+func TestOutboxEnqueueOnceIsIdempotentByEventID(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryOutboxStore()
+	event := Event{Type: "payment.captured", ID: "evt_pi_1"}
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	createdCount, recordIDs := 0, map[string]bool{}
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec, created, err := store.EnqueueOnce(ctx, event, 3)
+			if err != nil {
+				t.Errorf("enqueue once: %v", err)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			recordIDs[rec.ID] = true
+			if created {
+				createdCount++
+			}
+		}()
+	}
+	wg.Wait()
+	if createdCount != 1 || len(recordIDs) != 1 || store.Stats(ctx).TotalEnqueued != 1 {
+		t.Fatalf("created %d, record ids %d, stats %+v; want one of each", createdCount, len(recordIDs), store.Stats(ctx))
+	}
+
+	if _, created, err := store.EnqueueOnce(ctx, Event{Type: "payment.captured", ID: "evt_pi_2"}, 3); err != nil || !created {
+		t.Fatalf("a new event id should be stored, got created=%v err=%v", created, err)
+	}
+	if _, _, err := store.EnqueueOnce(ctx, Event{Type: "payment.captured"}, 3); !errors.Is(err, ErrOutboxNoID) {
+		t.Fatalf("expected ErrOutboxNoID, got %v", err)
+	}
+}
+
+// If the event cannot be queued, the payment must not be captured without it.
+func TestCaptureFailsWhenEventCannotBeQueued(t *testing.T) {
+	outage := errors.New("outbox unavailable")
+	store := NewStore()
+	_ = store.Fund("acct_a", 100_000)
+	intent, _, err := store.CreateIntent("outage-1", "acct_a", 400, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CaptureWith(intent.ID, func(PaymentIntent) error { return outage }); !errors.Is(err, outage) {
+		t.Fatalf("expected the outbox error, got %v", err)
+	}
+	if intent.Status != "requires_capture" || store.Balance("acct_a") != 100_000 {
+		t.Fatalf("failed capture left status=%s balance=%d", intent.Status, store.Balance("acct_a"))
+	}
+
+	service := NewRatingService()
+	invoice, _, err := service.CreateInvoice("outage-2", "acct_a", "wholesale_100", "2026-11-01", "2026-11-30", 1500, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CaptureInvoiceWith(invoice.ID, store, func(RatedInvoice) error { return outage }); !errors.Is(err, outage) {
+		t.Fatalf("expected the outbox error, got %v", err)
+	}
+	if invoice.Status != "draft" {
+		t.Fatalf("invoice status = %s, want draft", invoice.Status)
+	}
+	queued := 0
+	for i := 0; i < 2; i++ {
+		if _, err := service.CaptureInvoiceWith(invoice.ID, store, func(RatedInvoice) error { queued++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if queued != 1 {
+		t.Fatalf("invoice event queued %d times, want 1", queued)
+	}
+	if got := store.Balance("acct_a"); got != 100_000-invoice.TotalCents {
+		t.Fatalf("balance = %d, want the invoice charged once", got)
+	}
+}

@@ -286,6 +286,14 @@ func (s *RatingService) Invoices(accountID string) []*RatedInvoice {
 
 // CaptureInvoice posts the invoice total to the double-entry ledger exactly once.
 func (s *RatingService) CaptureInvoice(id string, store *Store) (*RatedInvoice, error) {
+	return s.CaptureInvoiceWith(id, store, nil)
+}
+
+// CaptureInvoiceWith is CaptureInvoice with a hook for the outbox write. onPosted
+// runs under the service lock, only on the one call that moves the invoice to
+// posted. If it fails, the invoice stays a draft and a retry runs it again
+// without charging twice. It must not call back into the RatingService.
+func (s *RatingService) CaptureInvoiceWith(id string, store *Store, onPosted func(RatedInvoice) error) (*RatedInvoice, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -307,6 +315,11 @@ func (s *RatingService) CaptureInvoice(id string, store *Store) (*RatedInvoice, 
 	}
 	if captured.Status != "captured" {
 		return nil, errors.New("invoice capture did not settle")
+	}
+	if onPosted != nil {
+		if err := onPosted(*invoice); err != nil {
+			return nil, err
+		}
 	}
 	invoice.Status = "posted"
 	invoice.IntentID = captured.ID

@@ -13,7 +13,7 @@ type graphQLRequest struct {
 	Variables map[string]interface{} `json:"variables"`
 }
 
-func newGraphQLSchema(store *Store) (graphql.Schema, error) {
+func newGraphQLSchema(store *Store, capture func(id string) (*PaymentIntent, error)) (graphql.Schema, error) {
 	intentType := graphql.NewObject(graphql.ObjectConfig{
 		Name: "Intent",
 		Fields: graphql.Fields{
@@ -121,7 +121,7 @@ func newGraphQLSchema(store *Store) (graphql.Schema, error) {
 					"id": &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.String)},
 				},
 				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
-					i, err := store.Capture(p.Args["id"].(string))
+					i, err := capture(p.Args["id"].(string))
 					if err != nil {
 						return nil, err
 					}
@@ -135,7 +135,13 @@ func newGraphQLSchema(store *Store) (graphql.Schema, error) {
 }
 
 func graphQLHandler(store *Store) http.HandlerFunc {
-	schema, err := newGraphQLSchema(store)
+	return graphQLHandlerWithCapture(store, store.Capture)
+}
+
+// graphQLHandlerWithCapture lets the server share one capture path between REST
+// and GraphQL, so both write the same outbox event.
+func graphQLHandlerWithCapture(store *Store, capture func(id string) (*PaymentIntent, error)) http.HandlerFunc {
+	schema, err := newGraphQLSchema(store, capture)
 	if err != nil {
 		panic(err)
 	}
